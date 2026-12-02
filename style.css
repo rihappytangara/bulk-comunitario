@@ -338,3 +338,8 @@ input:focus,select:focus{border-color:var(--royal);box-shadow:0 0 0 3px rgba(42,
 .add-button:disabled:not(.added){background:#e4e8f0;color:#7a8699}
 .load-more{display:block;width:100%;margin-top:10px;background:#fff}
 .action-bar.missing .action-bar-info small{color:var(--ember);font-weight:800}
+.service-down{background:#fdecea;border:2px solid var(--ember);border-radius:12px;padding:14px;margin:0 0 12px;color:#7a1d0b}
+.service-down strong{display:block;font-size:15px;margin-bottom:4px}
+.service-down p{margin:0 0 10px;font-size:13px;line-height:1.45}
+.service-down .secondary-button{border-color:#e8a796;color:#7a1d0b}
+.search-wrap.is-disabled{opacity:.45;pointer-events:none}

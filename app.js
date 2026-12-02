@@ -47,6 +47,7 @@
     const localId = normalizeLocalId(number);
     if ((!name || name.length < 2) && !collection && !localId) return [];
 
+    let reached = false;
     for (const lang of (cfg.TCGDEX_LANGUAGES || ["pt", "en"])) {
       try {
         let cards = [];
@@ -59,6 +60,7 @@
           setParams.set("pagination:page", "1");
           setParams.set("pagination:itemsPerPage", "30");
           const setResponse = await fetch(`${API}${lang}/sets?${setParams.toString()}`);
+          if (setResponse.status < 500) reached = true;
           if (!setResponse.ok) continue;
           const sets = await setResponse.json();
           if (!Array.isArray(sets) || !sets.length) continue;
@@ -84,6 +86,7 @@
           params.set("pagination:page", "1");
           params.set("pagination:itemsPerPage", "100");
           const response = await fetch(`${API}${lang}/cards?${params.toString()}`);
+          if (response.status < 500) reached = true;
           if (!response.ok) continue;
           const data = await response.json();
           if (!Array.isArray(data)) continue;
@@ -102,7 +105,29 @@
         if (matches.length) return matches.slice(0, 40);
       } catch (err) { /* tenta o próximo idioma */ }
     }
+    if (!reached) throw new Error("TCGDEX_DOWN");
     return [];
+  }
+
+  /* ---------- Aviso de TCGdex fora do ar ---------- */
+  function setTcgdexDown(down) {
+    state.tcgdexDown = down;
+    $("tcgdex-down").hidden = !down;
+    $("deposit-search-wrap").classList.toggle("is-disabled", down);
+    ["deposit-name-search", "deposit-collection-search", "deposit-number-search"].forEach(id => { $(id).disabled = down; });
+    if (down) $("deposit-results").innerHTML = "";
+  }
+  async function checkTcgdex() {
+    const ctrl = "AbortController" in window ? new AbortController() : null;
+    const timer = setTimeout(() => ctrl && ctrl.abort(), 10000);
+    try {
+      const response = await fetch(`${API}pt/cards/me01-010`, { signal: ctrl ? ctrl.signal : undefined, cache: "no-store" });
+      setTcgdexDown(response.status >= 500);
+    } catch (err) {
+      setTcgdexDown(true);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /* Cache dos detalhes no aparelho (30 dias): visitas seguintes abrem quase instantâneas. */
@@ -185,7 +210,10 @@
           }
           renderResults(type, cards);
         }
-        catch { target.innerHTML = '<div class="empty-state">Não foi possível consultar o catálogo agora. Tente novamente.</div>'; }
+        catch (err) {
+          if (err && err.message === "TCGDEX_DOWN") { target.innerHTML = ""; setTcgdexDown(true); return; }
+          target.innerHTML = '<div class="empty-state">Não foi possível consultar o catálogo agora. Tente novamente.</div>';
+        }
       }, 350);
     };
     nameInput.addEventListener("input", runSearch);
@@ -629,6 +657,13 @@
 
   setupSearch("deposit");
   loadPublicStock();
+  checkTcgdex();
+  $("tcgdex-retry").addEventListener("click", async () => {
+    const button = $("tcgdex-retry");
+    button.disabled = true; button.textContent = "Verificando...";
+    await checkTcgdex();
+    button.disabled = false; button.textContent = "Tentar novamente";
+  });
 
   function collectPayload() {
     return {
@@ -643,6 +678,7 @@
   }
 
   function validPayload(p) {
+    if (state.tcgdexDown) return "O catálogo de cartas Pokémon (TCGdex) está fora do ar. Não é possível registrar trocas agora. Por favor, volte mais tarde.";
     if (p.name.length < 3) return "Informe seu nome completo.";
     if (p.phone.length < 10) return "Informe um telefone válido com DDD.";
     if (!p.withdrawals.length && !p.deposits.length) return "Adicione pelo menos uma carta para registrar a movimentação.";
