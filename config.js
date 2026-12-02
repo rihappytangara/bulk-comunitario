@@ -8,5 +8,9 @@ window.BULK_CONFIG = {
   // pt contém o catálogo tradicional em português quando disponível.
   // O app usa inglês como alternativa caso não encontre resultados.
   TCGDEX_LANGUAGES: ["pt", "en"],
-  WEEKLY_LIMIT: 7
+  WEEKLY_LIMIT: 7,
+  // WhatsApp da loja (DDI + DDD + número, só dígitos). Ex.: "5565999999999".
+  // Enquanto estiver vazio, o botão "Avisar a loja pelo WhatsApp" não aparece.
+  STORE_WHATSAPP: "",
+  STORE_NAME: "Ri Happy Tangará"
 };

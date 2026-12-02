@@ -677,6 +677,25 @@
     };
   }
 
+  /* Botão para o cliente avisar a loja pelo WhatsApp após enviar a solicitação */
+  function setupStoreWhatsApp(protocol) {
+    const link = $("whatsapp-store");
+    const number = String(cfg.STORE_WHATSAPP || "").replace(/\D/g, "");
+    if (!number) { link.hidden = true; return; }
+    const name = $("participant-name").value.trim();
+    const lines = list => list.map(c => `• ${c.quantity}x ${c.name} (${c.set?.name || c.setName || ""} nº ${c.localId || "—"})`).join("\n");
+    const text = [
+      `Olá! Fiz uma solicitação no Bulk Comunitário da ${cfg.STORE_NAME || "loja"}.`,
+      `Nome: ${name}`,
+      protocol ? `Protocolo: ${protocol}` : "",
+      state.withdraw.length ? `\nCartas que vou retirar:\n${lines(state.withdraw)}` : "",
+      state.deposit.length ? `\nCartas que vou deixar: ${total("deposit")}` : "",
+      "\nPodem separar as cartas para mim? Obrigado!"
+    ].filter(Boolean).join("\n");
+    link.href = `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+    link.hidden = false;
+  }
+
   function validPayload(p) {
     if (state.tcgdexDown) return "O catálogo de cartas Pokémon (TCGdex) está fora do ar. Não é possível registrar trocas agora. Por favor, volte mais tarde.";
     if (p.name.length < 3) return "Informe seu nome completo.";
@@ -725,6 +744,7 @@
     submitButton.querySelector("span").textContent = "Registrar movimentação";
     if (data.ok) {
       $("protocol-number").textContent = data.protocol || "Registrado";
+      setupStoreWhatsApp(data.protocol || "");
       form.hidden = true;
       $("success-panel").hidden = false;
       updateActionBar();

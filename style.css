@@ -343,3 +343,6 @@ input:focus,select:focus{border-color:var(--royal);box-shadow:0 0 0 3px rgba(42,
 .service-down p{margin:0 0 10px;font-size:13px;line-height:1.45}
 .service-down .secondary-button{border-color:#e8a796;color:#7a1d0b}
 .search-wrap.is-disabled{opacity:.45;pointer-events:none}
+.whatsapp-button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;margin:14px 0 6px;padding:12px 16px;border-radius:12px;background:#25d366;color:#08361b;font-weight:900;font-size:15px;text-decoration:none;box-shadow:0 4px 0 #1a9e4c}
+.whatsapp-button:active{transform:translateY(2px);box-shadow:0 2px 0 #1a9e4c}
+.whatsapp-button[hidden]{display:none}
