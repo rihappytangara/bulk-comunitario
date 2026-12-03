@@ -11,6 +11,6 @@ window.BULK_CONFIG = {
   WEEKLY_LIMIT: 7,
   // WhatsApp da loja (DDI + DDD + número, só dígitos). Ex.: "5565999999999".
   // Enquanto estiver vazio, o botão "Avisar a loja pelo WhatsApp" não aparece.
-  STORE_WHATSAPP: "",
+  STORE_WHATSAPP: "5565999555400",
   STORE_NAME: "Ri Happy Tangará"
 };
