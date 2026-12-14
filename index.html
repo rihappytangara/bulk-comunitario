@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#132a63">
+  <title>Bulk Comunitário | Ri Happy Tangará</title>
+  <link rel="stylesheet" href="bulk.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">RH</span><div><small>RI HAPPY TANGARÁ</small><strong>Bulk Comunitário</strong></div></div>
+    <button id="profile-button" class="icon-button" type="button" hidden aria-label="Meu perfil e histórico">👤</button>
+  </header>
+
+  <nav id="stepper" class="stepper" hidden aria-label="Etapas">
+    <div class="step-dot" data-step="deposit"><b>1</b><span>Deixar</span></div>
+    <div class="step-line"></div>
+    <div class="step-dot" data-step="withdraw"><b>2</b><span>Retirar</span></div>
+    <div class="step-line"></div>
+    <div class="step-dot" data-step="confirm"><b>3</b><span>Confirmar</span></div>
+  </nav>
+
+  <main id="app">
+    <!-- ============ LOGIN / CADASTRO ============ -->
+    <section class="screen" data-screen="login" hidden>
+      <div class="hero">
+        <span class="hero-tag">COMUNIDADE POKÉMON</span>
+        <h1>Troque cartas no Bulk da loja</h1>
+        <p>Deixe as cartas que você não usa e escolha outras na nossa caixa comunitária.</p>
+      </div>
+      <div class="panel">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-auth="login" role="tab">Entrar</button>
+          <button type="button" class="tab" data-auth="signup" role="tab">Criar cadastro</button>
+        </div>
+        <form id="auth-form" novalidate>
+          <label class="field" id="field-name" hidden><span>Nome completo</span>
+            <input id="auth-name" type="text" autocomplete="name" placeholder="Como você se chama?"></label>
+          <label class="field"><span>WhatsApp</span>
+            <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(65) 99999-9999"></label>
+          <label class="field"><span id="pin-label">PIN de 4 números</span>
+            <input id="auth-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" placeholder="••••" class="pin-input"></label>
+          <label class="field" id="field-pin2" hidden><span>Repita o PIN</span>
+            <input id="auth-pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••" class="pin-input"></label>
+          <p id="auth-message" class="message" role="alert"></p>
+          <button id="auth-submit" class="btn-primary" type="submit">Entrar</button>
+          <p class="hint" id="auth-hint">Esqueceu o PIN? Fale com a equipe da loja para liberar um novo.</p>
+        </form>
+      </div>
+      <div class="panel rules">
+        <h2>Como funciona</h2>
+        <ul>
+          <li>Para cada carta retirada, você deixa <strong>pelo menos uma</strong> carta.</li>
+          <li>Retirada de até <strong>7 cartas por semana</strong>.</li>
+          <li>As cartas deixadas precisam estar em bom estado.</li>
+          <li>A troca é confirmada pela equipe na loja.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ 1. DEIXAR ============ -->
+    <section class="screen" data-screen="deposit" hidden>
+      <div class="screen-head">
+        <h2>Quais cartas você vai deixar?</h2>
+        <p>Digite a <b>sigla</b> e o <b>número</b> que ficam no canto inferior esquerdo da carta.</p>
+      </div>
+      <div class="sigla-example" aria-hidden="true">
+        <div class="mini-card"><div class="mini-art"></div><div class="mini-foot"><span class="mini-code">MEG</span><span>001/132</span></div></div>
+        <div class="sigla-example-text">Exemplo: <b>MEG</b> e <b>001</b> = Bulbasaur da coleção Megaevolução.</div>
+      </div>
+
+      <div class="panel add-panel">
+        <div class="code-row">
+          <label class="field sigla-field"><span>Sigla</span>
+            <input id="dep-sigla" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="5" placeholder="MEG"></label>
+          <label class="field number-field"><span>Número</span>
+            <input id="dep-number" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="001"></label>
+        </div>
+        <div id="sigla-suggestions" class="suggestions"></div>
+        <button type="button" id="open-siglas" class="link">Não sei a sigla — ver lista de coleções</button>
+        <div id="dep-preview" class="preview" hidden></div>
+        <p id="dep-message" class="message" role="alert"></p>
+      </div>
+
+      <h3 class="list-title">Cartas que vou deixar <span id="dep-count" class="pill">0</span></h3>
+      <div id="dep-list" class="card-list"><div class="empty">Nenhuma carta adicionada ainda.</div></div>
+    </section>
+
+    <!-- ============ 2. RETIRAR ============ -->
+    <section class="screen" data-screen="withdraw" hidden>
+      <div class="screen-head">
+        <h2>Escolha as cartas do Bulk</h2>
+        <p id="withdraw-allowance">Você pode retirar até 0 carta(s).</p>
+      </div>
+      <div class="filters">
+        <input id="f-name" type="search" placeholder="🔎 Buscar pelo nome" autocomplete="off">
+        <div class="filter-row">
+          <select id="f-sigla" aria-label="Coleção"><option value="">Todas as coleções</option></select>
+          <select id="f-sort" aria-label="Ordenar">
+            <option value="set">Coleção</option>
+            <option value="name">Nome A–Z</option>
+            <option value="value">Valor</option>
+          </select>
+        </div>
+        <div id="type-chips" class="chips"></div>
+      </div>
+      <p id="stock-count" class="muted small">Carregando cartas do Bulk…</p>
+      <div id="stock-grid" class="stock-grid"></div>
+      <button id="stock-more" class="btn-ghost" type="button" hidden>Mostrar mais cartas</button>
+    </section>
+
+    <!-- ============ 3. CONFIRMAR ============ -->
+    <section class="screen" data-screen="confirm" hidden>
+      <div class="screen-head">
+        <h2>Confira sua troca</h2>
+        <p>Depois de enviar, a loja separa as cartas e você recebe o aviso pelo WhatsApp.</p>
+      </div>
+      <div class="panel">
+        <h3 class="sum-title">📥 Vou deixar <span id="sum-dep-count" class="pill"></span></h3>
+        <div id="sum-dep" class="thumb-grid"></div>
+        <p class="sum-value" id="sum-dep-value"></p>
+      </div>
+      <div class="panel">
+        <h3 class="sum-title">📤 Vou retirar <span id="sum-wd-count" class="pill"></span></h3>
+        <div id="sum-wd" class="thumb-grid"></div>
+        <p class="sum-value" id="sum-wd-value"></p>
+      </div>
+      <label class="declaration">
+        <input id="declaration" type="checkbox">
+        <span>Declaro que as cartas que vou deixar estão em bom estado e respeitam as regras do Bulk Comunitário.</span>
+      </label>
+      <p id="confirm-message" class="message" role="alert"></p>
+    </section>
+
+    <!-- ============ SUCESSO ============ -->
+    <section class="screen" data-screen="success" hidden>
+      <div class="success">
+        <div class="success-icon">✓</div>
+        <h2>Solicitação enviada!</h2>
+        <p>Agora é só avisar a loja. Quando as cartas estiverem separadas, você recebe uma mensagem.</p>
+        <div class="protocol"><small>PROTOCOLO</small><strong id="success-protocol">—</strong></div>
+        <a id="success-whatsapp" class="btn-whatsapp" href="#" target="_blank" rel="noopener">💬 Avisar a loja pelo WhatsApp</a>
+        <button id="success-history" class="btn-ghost" type="button">Ver minhas trocas</button>
+        <button id="success-new" class="btn-ghost" type="button">Fazer outra troca</button>
+      </div>
+    </section>
+
+    <!-- ============ PERFIL / HISTÓRICO ============ -->
+    <section class="screen" data-screen="profile" hidden>
+      <div class="screen-head">
+        <h2 id="profile-name">Minha conta</h2>
+        <p id="profile-phone"></p>
+      </div>
+      <div class="panel week">
+        <div><strong id="profile-week">0/7</strong><small>retiradas nesta semana</small></div>
+        <button id="profile-new" class="btn-small" type="button">Nova troca</button>
+      </div>
+      <h3 class="list-title">Minhas trocas</h3>
+      <div id="history" class="history"><div class="empty">Carregando…</div></div>
+      <button id="logout" class="btn-ghost danger" type="button">Sair da conta</button>
+    </section>
+  </main>
+
+  <!-- Barra inferior de ação -->
+  <footer id="actionbar" class="actionbar" hidden>
+    <button id="back-button" class="btn-back" type="button" aria-label="Voltar">‹</button>
+    <div class="actionbar-info" id="actionbar-info"></div>
+    <button id="next-button" class="btn-primary" type="button">Continuar</button>
+  </footer>
+
+  <!-- Lista de siglas -->
+  <div id="siglas-modal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Lista de coleções">
+    <div class="modal-box">
+      <div class="modal-head"><h3>Coleções e siglas</h3><button id="close-siglas" class="icon-button" type="button" aria-label="Fechar">✕</button></div>
+      <input id="siglas-filter" type="search" placeholder="Buscar coleção" autocomplete="off">
+      <div id="siglas-list" class="siglas-list"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <iframe id="stock-frame" class="hidden" title="" aria-hidden="true"></iframe>
+  <script src="config.js?v=1"></script>
+  <script src="bulk.js?v=1"></script>
+</body>
+</html>
