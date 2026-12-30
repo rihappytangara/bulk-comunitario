@@ -7,6 +7,8 @@
  * - Cartas deixadas informadas por SIGLA + NÚMERO (aba "Coleções").
  * - Estoque com sigla, tipo e valor de referência em R$ (colunas G a K).
  * - Histórico do cliente, miniaturas e valor total do Bulk no painel.
+ * - Painel: inventário por divisória (aba "Inventário" com o registro), lista impressa,
+ *   conferência no balcão ao aprovar e edição de clientes (nome, telefone e PIN).
  *
  * PRIMEIRA INSTALAÇÃO DA V3 (uma vez só):
  *   1. Cole este arquivo no lugar do Código e salve.
@@ -139,6 +141,9 @@ function doPost(e) {
       case "approve": result = adminApprove_(p); break;
       case "reject": result = adminReject_(p); break;
       case "separate": result = adminSeparate_(p); break;
+      case "clients": result = adminClients_(p); break;
+      case "updateClient": result = adminUpdateClient_(p); break;
+      case "inventory": result = adminInventory_(p); break;
       default: throw new Error("Ação inválida.");
     }
     return responseHtml_(Object.assign({ requestId: p.requestId || "" }, result));
@@ -354,7 +359,8 @@ function readCollections_(ss) {
       name: String(r[1] || ""),
       setId: String(r[2]).trim(),
       serie: String(r[3] || "").trim(),
-      total: Number(r[4]) || 0
+      total: Number(r[4]) || 0,
+      release: r[5] instanceof Date ? Utilities.formatDate(r[5], "UTC", "yyyy-MM-dd") : String(r[5] || "")
     }));
 }
 
@@ -628,6 +634,7 @@ function publicStock_() {
 
 function padLocal_(number) {
   const n = String(number || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (n.indexOf("/") > 0) return padLocal_(n.split("/")[0]); // "001/132", como vem impresso na carta
   if (/^\d+$/.test(n)) return String(Number(n)).padStart(3, "0");
   return n;
 }
@@ -795,7 +802,8 @@ function adminList_(p) {
     if (value !== null) { bulkValue += value * qty; pricedUnits += qty; }
     return {
       id: r[0], name: r[1], setName: r[2], localId: String(r[3]), quantity: qty, value: value,
-      sigla: cardSigla_(r[0], collections), image: cardImage_(r[0], collections), type: r[ST.TYPE - 1]
+      sigla: cardSigla_(r[0], collections), image: cardImage_(r[0], collections), type: r[ST.TYPE - 1],
+      release: (collections.get(splitCardId_(r[0]).setId) || {}).release || ""
     };
   });
   const clients = ss.getSheetByName("Clientes");
@@ -810,6 +818,11 @@ function adminList_(p) {
   };
 }
 
+/**
+ * Aprova a troca. Conferência no balcão (opcional, enviada pelo painel):
+ *  p.adjust        = [{ operation, id, quantity }] quantidade que realmente saiu/entrou (0 a pedida)
+ *  p.extraDeposits = [{ sigla, number, quantity }] carta diferente que o cliente deixou
+ */
 function adminApprove_(p) {
   requireAdmin_(p.token);
   const lock = LockService.getScriptLock();
@@ -828,10 +841,31 @@ function adminApprove_(p) {
     const rowNumber = index + 2;
     if (values[index][6] !== "Pendente") throw new Error("Esta solicitação já foi processada.");
 
-    const detailRows = details.getLastRow() > 1
-      ? details.getRange(2, 1, details.getLastRow() - 1, 7).getValues().filter(row => row[0] === p.protocol) : [];
+    const detailRows = [];
+    if (details.getLastRow() > 1) {
+      details.getRange(2, 1, details.getLastRow() - 1, 7).getValues().forEach((row, i) => {
+        if (row[0] === p.protocol) detailRows.push({ row: i + 2, op: String(row[1]), id: String(row[2]), name: row[3], setName: row[4], localId: String(row[5]), quantity: Number(row[6]) || 0, original: Number(row[6]) || 0 });
+      });
+    }
 
     const collections = collectionsById_(ss);
+    const changes = [];
+    if (Array.isArray(p.adjust)) {
+      p.adjust.forEach(a => {
+        const d = detailRows.find(x => x.op === String(a.operation) && x.id === String(a.id) && x.quantity === x.original);
+        if (!d) return;
+        const q = Math.floor(Number(a.quantity));
+        if (!Number.isFinite(q) || q < 0 || q > d.original) throw new Error("Quantidade conferida inválida em " + d.name + ".");
+        if (q !== d.original) {
+          d.quantity = q;
+          changes.push((d.op === "Retirada" ? "saiu " : "entrou ") + (cardSigla_(d.id, collections) + " " + d.localId).trim() + " " + d.original + "→" + q);
+        }
+      });
+    }
+    const physicalForExtras = getPhysicalStockMap_(ss);
+    const extras = normalizeDeposits_(p.extraDeposits || [], collectionsBySigla_(ss), physicalForExtras);
+    extras.forEach(c => changes.push("entrou a mais " + (cardSigla_(c.id, collections) + " " + c.localId).trim() + " ×" + c.quantity));
+
     const stockRows = stock.getLastRow() > 1 ? stock.getRange(2, 1, stock.getLastRow() - 1, 6).getValues() : [];
     const stockMap = new Map();
     stockRows.forEach((row, i) => {
@@ -839,37 +873,46 @@ function adminApprove_(p) {
       if (id && !stockMap.has(id)) stockMap.set(id, { row: i + 2, quantity: Number(row[4]) || 0 });
     });
 
-    const withdrawals = detailRows.filter(row => row[1] === "Retirada");
-    const deposits = detailRows.filter(row => row[1] === "Entrada");
-    withdrawals.forEach(row => {
-      const item = stockMap.get(String(row[2]));
-      const quantity = Number(row[6]) || 0;
-      if (!item || item.quantity < quantity) {
-        throw new Error("Estoque insuficiente para " + row[3] + " (" + row[4] + " · " + row[5] + "). Disponível: " + (item ? item.quantity : 0) + ".");
+    const withdrawals = detailRows.filter(d => d.op === "Retirada" && d.quantity > 0);
+    const deposits = detailRows.filter(d => d.op === "Entrada" && d.quantity > 0)
+      .concat(extras.map(c => ({ op: "Entrada", id: c.id, name: c.name, setName: c.setName, localId: c.localId, quantity: c.quantity })));
+    withdrawals.forEach(d => {
+      const item = stockMap.get(d.id);
+      if (!item || item.quantity < d.quantity) {
+        throw new Error("Estoque insuficiente para " + d.name + " (" + d.setName + " · " + d.localId + "). Disponível: " + (item ? item.quantity : 0) + ".");
       }
     });
 
     const now = new Date();
-    withdrawals.forEach(row => {
-      const item = stockMap.get(String(row[2]));
-      const quantity = Number(row[6]) || 0;
-      stock.getRange(item.row, ST.QTY, 1, 2).setValues([[item.quantity - quantity, now]]);
-      item.quantity -= quantity;
+    withdrawals.forEach(d => {
+      const item = stockMap.get(d.id);
+      stock.getRange(item.row, ST.QTY, 1, 2).setValues([[item.quantity - d.quantity, now]]);
+      item.quantity -= d.quantity;
     });
-    deposits.forEach(row => {
-      const id = String(row[2]);
-      const quantity = Number(row[6]) || 0;
-      const item = stockMap.get(id);
+    deposits.forEach(d => {
+      const item = stockMap.get(d.id);
       if (item) {
-        stock.getRange(item.row, ST.QTY, 1, 2).setValues([[item.quantity + quantity, now]]);
-        item.quantity += quantity;
+        stock.getRange(item.row, ST.QTY, 1, 2).setValues([[item.quantity + d.quantity, now]]);
+        item.quantity += d.quantity;
       } else {
-        stock.appendRow([id, row[3], row[4], "'" + String(row[5]), quantity, now, cardSigla_(id, collections)]);
-        stockMap.set(id, { row: stock.getLastRow(), quantity: quantity });
+        stock.appendRow([d.id, d.name, d.setName, "'" + d.localId, d.quantity, now, cardSigla_(d.id, collections)]);
+        stockMap.set(d.id, { row: stock.getLastRow(), quantity: d.quantity });
       }
     });
-    movements.getRange(rowNumber, 7, 1, 3).setValues([["Aprovada", now, "Troca realizada e conferida"]]);
-    return { ok: true, protocol: p.protocol, status: "Aprovada" };
+
+    // Detalhes e totais passam a mostrar o que realmente aconteceu no balcão.
+    detailRows.forEach(d => { if (d.quantity !== d.original) details.getRange(d.row, 7).setValue(d.quantity); });
+    if (extras.length) {
+      const rows = extras.map(c => [p.protocol, "Entrada", c.id, c.name, c.setName, "'" + c.localId, c.quantity]);
+      details.getRange(details.getLastRow() + 1, 1, rows.length, 7).setValues(rows);
+    }
+    const out = withdrawals.reduce((s, d) => s + d.quantity, 0);
+    const inn = deposits.reduce((s, d) => s + d.quantity, 0);
+    const checked = p.checked === true;
+    const note = (checked ? "Conferida no balcão" : "Troca realizada e conferida") + (changes.length ? " · ajustes: " + changes.join("; ") : "");
+    if (changes.length) movements.getRange(rowNumber, 5, 1, 2).setValues([[out, inn]]);
+    movements.getRange(rowNumber, 7, 1, 3).setValues([["Aprovada", now, note.slice(0, 480)]]);
+    return { ok: true, protocol: p.protocol, status: "Aprovada", changes: changes };
   } finally {
     lock.releaseLock();
   }
@@ -911,6 +954,157 @@ function adminSeparate_(p) {
     const cell = sheet.getRange(index + 2, 10);
     if (p.separated === false) cell.clearContent(); else cell.setValue(new Date());
     return { ok: true, protocol: p.protocol, separated: p.separated !== false };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* =========================================================
+   CLIENTES NO PAINEL (editar nome, telefone e PIN)
+   ========================================================= */
+
+function adminClients_(p) {
+  requireAdmin_(p.token);
+  const ss = getSpreadsheet_();
+  const sh = clientsSheet_(ss);
+  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
+  const mv = ss.getSheetByName("Movimentações");
+  const counts = new Map();
+  if (mv && mv.getLastRow() > 1) {
+    mv.getRange(2, 4, mv.getLastRow() - 1, 1).getValues().forEach(r => {
+      const d = phoneDigits_(r[0]);
+      if (d) counts.set(d, (counts.get(d) || 0) + 1);
+    });
+  }
+  const iso = v => v instanceof Date ? v.toISOString() : "";
+  const clients = rows.filter(r => String(r[0] || "").trim() || String(r[1] || "").trim()).map(r => {
+    const phone = phoneDigits_(r[0]);
+    let valid = true;
+    try { normalizePhone_(phone); } catch (e) { valid = false; }
+    return { phone: phone, name: String(r[1] || ""), hasPin: !!String(r[2] || ""), created: iso(r[3]), lastAccess: iso(r[4]), trades: counts.get(phone) || 0, valid: valid };
+  });
+  return { ok: true, clients: clients };
+}
+
+/**
+ * p.phone = telefone atual (como está na planilha)
+ * p.name, p.newPhone, p.pin (4 números, opcional), p.clearPin, p.updateHistory
+ */
+function adminUpdateClient_(p) {
+  requireAdmin_(p.token);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = getSpreadsheet_();
+    const sh = clientsSheet_(ss);
+    const oldPhone = phoneDigits_(p.phone);
+    const client = oldPhone ? findClient_(sh, oldPhone) : null;
+    if (!client) throw new Error("Cliente não encontrado. Atualize a lista.");
+
+    const name = String(p.name || "").trim().replace(/\s+/g, " ").slice(0, 80);
+    if (name.length < 3) throw new Error("Informe o nome completo.");
+    const newPhone = normalizePhone_(p.newPhone || oldPhone);
+    const phoneChanged = newPhone !== oldPhone;
+    if (phoneChanged && findClient_(sh, newPhone)) throw new Error("Já existe outro cadastro com o telefone " + newPhone + ".");
+
+    let hash = client.hash, pinStatus = "mantido";
+    if (p.pin) { checkPin_(p.pin); hash = pinHash_(newPhone, p.pin); pinStatus = "novo"; }
+    else if (p.clearPin) { hash = ""; pinStatus = "liberado"; }
+    else if (phoneChanged) { hash = ""; pinStatus = "liberado"; } // o PIN protegido depende do telefone
+
+    sh.getRange(client.row, 1, 1, 3).setValues([["'" + newPhone, name, hash]]);
+
+    let history = 0;
+    if (phoneChanged && p.updateHistory !== false) {
+      const mv = ss.getSheetByName("Movimentações");
+      if (mv && mv.getLastRow() > 1) {
+        const col = mv.getRange(2, 4, mv.getLastRow() - 1, 1);
+        const vals = col.getValues();
+        vals.forEach(r => { if (samePhone_(r[0], oldPhone)) { r[0] = "'" + newPhone; history++; } });
+        if (history) col.setValues(vals);
+      }
+    }
+    const cache = CacheService.getScriptCache();
+    cache.remove("pinfail_" + oldPhone);
+    cache.remove("pinfail_" + newPhone);
+    return { ok: true, phone: newPhone, pin: pinStatus, history: history };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* =========================================================
+   INVENTÁRIO (contagem física por divisória)
+   ========================================================= */
+
+const INVENTORY_HEADERS = ["Data", "Divisória", "Carta ID", "Nome", "Coleção", "Número", "No sistema", "Contado", "Diferença", "Observação"];
+
+/**
+ * p.scope  = nome da divisória conferida (texto livre)
+ * p.items  = [{ id, expected, counted }]  expected = quantidade que o painel mostrava
+ * p.extras = [{ sigla, number, quantity }] cartas achadas que não estavam na lista
+ * p.note   = observação
+ * Só grava o que mudou. Se a quantidade no sistema mudou depois que a lista foi aberta
+ * (troca aprovada no meio da contagem), a carta é devolvida como conflito e não é alterada.
+ */
+function adminInventory_(p) {
+  requireAdmin_(p.token);
+  const items = Array.isArray(p.items) ? p.items : [];
+  const extrasIn = Array.isArray(p.extras) ? p.extras : [];
+  if (items.length > 3000) throw new Error("Itens demais.");
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = getSpreadsheet_();
+    const stock = ss.getSheetByName("Estoque");
+    if (!stock) throw new Error("A aba Estoque não foi encontrada.");
+    const log = ensureSheet_(ss, "Inventário", INVENTORY_HEADERS);
+    const collections = collectionsById_(ss);
+    const scope = String(p.scope || "Inventário").slice(0, 120);
+    const note = String(p.note || "").slice(0, 250);
+    const now = new Date();
+
+    const rows = stock.getLastRow() > 1 ? stock.getRange(2, 1, stock.getLastRow() - 1, 6).getValues() : [];
+    const map = new Map();
+    rows.forEach((r, i) => { const id = String(r[0] || "").trim(); if (id && !map.has(id)) map.set(id, { row: i + 2, qty: Number(r[4]) || 0, name: r[1], setName: r[2], localId: String(r[3]) }); });
+
+    // Valida as cartas extras antes de gravar qualquer coisa.
+    const extras = normalizeDeposits_(extrasIn, collectionsBySigla_(ss), getPhysicalStockMap_(ss));
+    const logRows = [], conflicts = [];
+    let adjusted = 0, checked = 0;
+    items.forEach(it => {
+      const id = String(it.id || "").trim();
+      const counted = Math.floor(Number(it.counted));
+      const expected = Math.floor(Number(it.expected));
+      const s = map.get(id);
+      if (!s || !Number.isFinite(counted) || counted < 0 || counted > 999) return;
+      checked++;
+      if (s.qty !== expected) { conflicts.push({ id: id, name: s.name, now: s.qty, expected: expected }); return; }
+      if (counted === s.qty) return;
+      stock.getRange(s.row, ST.QTY, 1, 2).setValues([[counted, now]]);
+      logRows.push([now, scope, id, s.name, s.setName, "'" + s.localId, s.qty, counted, counted - s.qty, note]);
+      s.qty = counted;
+      adjusted++;
+    });
+
+    extras.forEach(c => {
+      const s = map.get(c.id);
+      if (s) {
+        stock.getRange(s.row, ST.QTY, 1, 2).setValues([[s.qty + c.quantity, now]]);
+        logRows.push([now, scope, c.id, s.name, s.setName, "'" + s.localId, s.qty, s.qty + c.quantity, c.quantity, ("Achada fora da lista. " + note).trim()]);
+        s.qty += c.quantity;
+      } else {
+        const name = c.name === (cardSigla_(c.id, collections) + " " + c.localId) ? "" : c.name; // vazio: a rotina diária preenche
+        stock.appendRow([c.id, name, c.setName, "'" + c.localId, c.quantity, now, cardSigla_(c.id, collections)]);
+        map.set(c.id, { row: stock.getLastRow(), qty: c.quantity, name: name, setName: c.setName, localId: c.localId });
+        logRows.push([now, scope, c.id, name || c.name, c.setName, "'" + c.localId, 0, c.quantity, c.quantity, ("Achada fora da lista. " + note).trim()]);
+      }
+      adjusted++;
+    });
+
+    logRows.unshift([now, scope, "", "Conferência: " + checked + " carta(s) contadas, " + adjusted + " ajuste(s)" + (conflicts.length ? ", " + conflicts.length + " conflito(s)" : ""), "", "", "", "", "", note]);
+    log.getRange(log.getLastRow() + 1, 1, logRows.length, INVENTORY_HEADERS.length).setValues(logRows);
+    return { ok: true, checked: checked, adjusted: adjusted, conflicts: conflicts };
   } finally {
     lock.releaseLock();
   }

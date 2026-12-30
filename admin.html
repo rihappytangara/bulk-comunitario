@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#132a63">
   <title>Administração | Bulk Comunitário</title>
   <link rel="stylesheet" href="bulk.css?v=1">
-  <link rel="stylesheet" href="admin.css?v=3">
+  <link rel="stylesheet" href="admin.css?v=4">
 </head>
 <body class="admin">
   <header class="topbar">
@@ -27,32 +27,82 @@
     <section id="dashboard" hidden>
       <div id="summary" class="a-summary"></div>
 
-      <div class="a-toolbar">
-        <div class="seg" id="status-filter">
-          <button type="button" class="active" data-status="Pendente">Pendentes</button>
-          <button type="button" data-status="">Todas</button>
-          <button type="button" data-status="Aprovada">Aprovadas</button>
-          <button type="button" data-status="Recusada">Recusadas</button>
+      <nav class="a-tabs" id="tabs">
+        <button type="button" class="active" data-tab="trocas">🔁 Trocas</button>
+        <button type="button" data-tab="inventario">📋 Inventário</button>
+        <button type="button" data-tab="clientes">👤 Clientes</button>
+      </nav>
+
+      <div id="tab-trocas" class="tab">
+        <div class="a-toolbar">
+          <div class="seg" id="status-filter">
+            <button type="button" class="active" data-status="Pendente">Pendentes</button>
+            <button type="button" data-status="">Todas</button>
+            <button type="button" data-status="Aprovada">Aprovadas</button>
+            <button type="button" data-status="Recusada">Recusadas</button>
+          </div>
+          <div class="seg small" id="view-toggle">
+            <button type="button" class="active" data-view="thumbs">🖼 Miniaturas</button>
+            <button type="button" data-view="text">≡ Texto</button>
+          </div>
         </div>
-        <div class="seg small" id="view-toggle">
-          <button type="button" class="active" data-view="thumbs">🖼 Miniaturas</button>
-          <button type="button" data-view="text">≡ Texto</button>
+        <input id="request-filter" type="search" placeholder="🔎 Buscar por nome, telefone ou protocolo" autocomplete="off">
+        <div id="requests" class="a-list"></div>
+
+        <section class="panel">
+          <h2 class="a-title">Estoque do Bulk</h2>
+          <input id="stock-filter" type="search" placeholder="Buscar carta, sigla ou coleção" autocomplete="off">
+          <div id="stock-list" class="a-stock"></div>
+        </section>
+      </div>
+
+      <div id="tab-inventario" class="tab" hidden>
+        <section class="panel">
+          <h2 class="a-title">Inventário por divisória</h2>
+          <p class="muted small">Escolha a divisória, conte as cartas e digite quantas achou. Só as diferenças mudam o estoque, e tudo fica registrado na aba <b>Inventário</b> da planilha.</p>
+          <div class="inv-filters">
+            <label class="field"><span>Coleção</span><select id="inv-set"></select></label>
+            <label class="field"><span>Tipo</span><select id="inv-type"></select></label>
+          </div>
+          <div id="inv-warn"></div>
+          <div class="inv-tools">
+            <button type="button" id="inv-print" class="b-tool">🖨 Imprimir lista</button>
+            <button type="button" id="inv-fill" class="b-tool">✓ Restantes iguais ao sistema</button>
+            <button type="button" id="inv-clear" class="b-tool">Limpar contagem</button>
+          </div>
+          <div id="inv-list" class="inv-list"></div>
+          <details class="inv-extra" id="inv-extra-box">
+            <summary>➕ Achei carta que não está na lista</summary>
+            <div class="inv-extra-form">
+              <input id="inv-x-sigla" type="text" placeholder="Sigla" autocomplete="off" autocapitalize="characters">
+              <input id="inv-x-num" type="text" placeholder="Número" inputmode="numeric" autocomplete="off">
+              <input id="inv-x-qty" type="number" min="1" max="99" value="1" inputmode="numeric">
+              <button type="button" id="inv-x-add" class="b-tool">Adicionar</button>
+            </div>
+            <div id="inv-extras"></div>
+          </details>
+        </section>
+        <div class="inv-bar" id="inv-bar">
+          <div id="inv-progress"></div>
+          <button type="button" id="inv-review" class="b-ok">Revisar e gravar</button>
         </div>
       </div>
-      <input id="request-filter" type="search" placeholder="🔎 Buscar por nome, telefone ou protocolo" autocomplete="off">
-      <div id="requests" class="a-list"></div>
 
-      <section class="panel">
-        <h2 class="a-title">Estoque do Bulk</h2>
-        <input id="stock-filter" type="search" placeholder="Buscar carta, sigla ou coleção" autocomplete="off">
-        <div id="stock-list" class="a-stock"></div>
-      </section>
+      <div id="tab-clientes" class="tab" hidden>
+        <section class="panel">
+          <h2 class="a-title">Clientes cadastrados</h2>
+          <input id="client-filter" type="search" placeholder="🔎 Buscar por nome ou telefone" autocomplete="off">
+          <div id="client-list" class="c-list"></div>
+        </section>
+      </div>
       <p id="admin-message" class="message"></p>
     </section>
   </main>
 
+  <dialog id="modal" class="a-modal"><div id="modal-body"></div></dialog>
+  <div id="print-area" class="print-area"></div>
   <div id="toast" class="toast" hidden></div>
   <script src="config.js?v=1"></script>
-  <script src="admin.js?v=3"></script>
+  <script src="admin.js?v=4"></script>
 </body>
 </html>
