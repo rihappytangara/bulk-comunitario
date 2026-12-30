@@ -70,7 +70,7 @@
   </main>
   <iframe id="stock-frame" class="hidden" title="" aria-hidden="true" style="display:none"></iframe>
   <script src="config.js?v=1"></script>
-  <script src="scanner.js?v=1"></script>
+  <script src="scanner.js?v=2"></script>
   <script>
   (() => {
     "use strict";
@@ -142,7 +142,7 @@
           st.hits = key === st.last ? st.hits + 1 : 1; st.last = key;
           $("cam-msg").textContent = `Lendo ${r.card.sigla} ${r.card.number}…`;
           // Aceita com 2 leituras iguais, ou 1 se o nome bateu.
-          if (r.nameMatch || st.hits >= 2) { found(r); st.hits = 0; }
+          if (r.nameMatch || (r.confident && st.hits >= 2)) { found(r); st.hits = 0; }
         } catch (err) { $("cam-msg").textContent = err.message; }
         finally { st.busy = false; }
       }
@@ -176,7 +176,7 @@
       return last;
     }
     // Para testes: window.__scanUrl("https://assets.tcgdex.net/pt/me/me01/001/high.png")
-    window.__scanUrl = async url => { const b = await (await fetch(url)).blob(); const r = await readImage(await createImageBitmap(b), true); showDebug(r); return { ok: r.ok, reason: r.reason, card: r.card && { id: r.card.id, sigla: r.card.sigla, number: r.card.number, name: r.card.name }, nameScore: r.nameScore && Math.round(r.nameScore * 100) / 100, code: r.code && r.code.line, codeRaw: r.debug.code, nameText: r.nameText, ms: r.debug.ms }; };
+    window.__scanUrl = async url => { const b = await (await fetch(url)).blob(); const r = await readImage(await createImageBitmap(b), true); showDebug(r); return { ok: r.ok, reason: r.reason, card: r.card && { id: r.card.id, sigla: r.card.sigla, number: r.card.number, name: r.card.name }, nameScore: r.nameScore && Math.round(r.nameScore * 100) / 100, code: r.code && r.code.line, codeRaw: r.debug.code, sigla: r.debug.sigla, nameText: r.nameText, ms: r.debug.ms }; };
 
     /* ---- Resultado ---- */
     function found(r) {
@@ -210,7 +210,7 @@
       if (!$("dbg").open || !r || !r.debug) return;
       const body = $("dbg-body"); body.innerHTML = "";
       r.debug.crops.forEach(c => body.appendChild(c));
-      body.insertAdjacentHTML("beforeend", `<pre>Rodapé: ${esc(r.debug.code.join(" | "))}\nNome: ${esc(r.nameText || "")}\n${r.ok ? `→ ${esc(r.card.id)} ${esc(r.card.name)} (${Math.round(r.nameScore * 100)}%) em ${r.debug.ms} ms` : esc(r.reason || "")}</pre>`);
+      body.insertAdjacentHTML("beforeend", `<pre>Rodapé: ${esc(r.debug.code.join(" | "))}\nSigla lida: ${esc(r.debug.sigla || "")}\nNome: ${esc(r.nameText || "")}\n${r.ok ? `→ ${esc(r.card.id)} ${esc(r.card.name)} (${Math.round(r.nameScore * 100)}%) em ${r.debug.ms} ms` : esc(r.reason || "")}</pre>`);
     }
   })();
   </script>

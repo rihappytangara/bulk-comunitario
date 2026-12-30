@@ -67,7 +67,7 @@ window.CardScanner = (() => {
 
   /* ---------- Imagem ---------- */
   // Recorta uma região (frações da carta), amplia e passa para tons de cinza com contraste.
-  function crop(card, r, targetW, invertAuto = true) {
+  function crop(card, r, targetW, invertAuto = true, forceInvert = false) {
     const sx = Math.round(r.x * card.width), sy = Math.round(r.y * card.height);
     const sw = Math.round(r.w * card.width), sh = Math.round(r.h * card.height);
     const scale = Math.max(1, Math.min(4, targetW / sw));
@@ -83,7 +83,7 @@ window.CardScanner = (() => {
       const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
       gray[j] = v; sum += v; if (v < min) min = v; if (v > max) max = v;
     }
-    const mean = sum / gray.length, invert = invertAuto && mean < 110; // texto claro em fundo escuro (cartas full art)
+    const mean = sum / gray.length, invert = forceInvert || (invertAuto && mean < 110); // texto claro em fundo escuro (cartas full art)
     const span = Math.max(1, max - min);
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
       let v = (gray[j] - min) * 255 / span;
@@ -95,10 +95,13 @@ window.CardScanner = (() => {
   }
 
   // Regiões na carta (proporções do padrão atual da Pokémon Company)
-  const CODE_BOXES = [
-    { x: 0.00, y: 0.885, w: 0.56, h: 0.105 },
-    { x: 0.00, y: 0.845, w: 0.70, h: 0.155 }
+  // Linha "G MEG PT 001/132" fica por volta de 94-96% da altura. Tenta justo, depois mais folgado.
+  const CODE_TRIES = [
+    { box: { x: 0.02, y: 0.925, w: 0.46, h: 0.05 }, psm: "11" },
+    { box: { x: 0.00, y: 0.905, w: 0.50, h: 0.09 }, psm: "6" },
+    { box: { x: 0.00, y: 0.880, w: 0.60, h: 0.12 }, psm: "11" }
   ];
+  const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ ";
   const NAME_BOX = { x: 0.04, y: 0.02, w: 0.68, h: 0.10 };
 
   /* ---------- Texto ---------- */
@@ -158,22 +161,34 @@ window.CardScanner = (() => {
     return p;
   }
 
-  // Coleções possíveis para o que foi lido no rodapé
+  const siglaSim = (a, b) => (a && b) ? Math.max(0, 1 - lev(a, b) / Math.max(a.length, b.length)) : 0;
+
+  // Coleções possíveis: o total impresso (/132) manda; a sigla lida só ordena.
   function candidates(code) {
-    let list = [];
-    if (code.sigla) {
-      const exact = bySigla.get(code.sigla);
-      if (exact) list = [exact];
-      else list = cols.filter(c => c.sigla.length === code.sigla.length && lev(c.sigla, code.sigla) === 1);
-    }
-    const fitsTotal = c => !official.has(c.setId) || official.get(c.setId) === code.total;
-    if (list.length) {
-      const ok = list.filter(fitsTotal);
-      if (ok.length) list = ok;
-    } else {
-      list = cols.filter(c => official.get(c.setId) === code.total);
-    }
-    return list.filter(c => !c.total || Number(code.number) <= c.total).slice(0, 6);
+    const fitsNumber = c => !c.total || Number(code.number) <= c.total;
+    let list = cols.filter(c => official.get(c.setId) === code.total && fitsNumber(c));
+    if (!list.length && code.sigla) list = cols.filter(c => siglaSim(c.sigla, code.sigla) >= 0.6 && fitsNumber(c));
+    return list.map(c => ({ c, sim: siglaSim(c.sigla, code.sigla) }))
+      .sort((x, y) => y.sim - x.sim).slice(0, 6);
+  }
+
+  function words(data) {
+    if (data.words && data.words.length) return data.words;
+    return (data.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => (p.lines || []).flatMap(l => l.words || [])));
+  }
+
+  // Lê a sigla na caixinha escura logo à esquerda do número (letras brancas: inverte as cores).
+  async function readSigla(card, box, cropCanvas, w) {
+    const sc = cropCanvas.width / (box.w * card.width);
+    const x0 = box.x + w.bbox.x0 / sc / card.width;
+    const y0 = box.y + w.bbox.y0 / sc / card.height, y1 = box.y + w.bbox.y1 / sc / card.height;
+    const hh = y1 - y0, hw = hh * card.height / card.width;
+    const r = { x: Math.max(0, x0 - hw * 4.2), y: Math.max(0, y0 - hh * 0.35), w: hw * 4.0, h: hh * 1.7 };
+    if (r.w <= 0 || r.y + r.h > 1) return "";
+    await codeWorker.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ", tessedit_pageseg_mode: "7" });
+    const text = (await codeWorker.recognize(crop(card, r, 500, false, true))).data.text.toUpperCase();
+    const t = text.replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(x => x.length >= 2 && !LANG_CODES.includes(x));
+    return t[0] || "";
   }
 
   async function ocr(worker, canvas) {
@@ -189,15 +204,20 @@ window.CardScanner = (() => {
     await init();
     const debug = { crops: [], code: [], t0: performance.now() };
     let code = null;
-    for (const box of CODE_BOXES) {
-      const c = crop(card, box, 1500);
+    for (const t of CODE_TRIES) {
+      const c = crop(card, t.box, 1400);
       debug.crops.push(c);
-      const r = await ocr(codeWorker, c);
-      debug.code.push(r.text.trim());
-      code = parseCode(r.text);
-      if (code) break;
+      await codeWorker.setParameters({ tessedit_char_whitelist: CODE_CHARS, tessedit_pageseg_mode: t.psm });
+      const r = await codeWorker.recognize(c, {}, { text: true, blocks: true });
+      debug.code.push((r.data.text || "").replace(/\s+/g, " ").trim());
+      code = parseCode(r.data.text);
+      if (!code) continue;
+      const w = words(r.data).find(x => /\d\s?\/\s?\d/.test(x.text));
+      if (w) { try { const sg = await readSigla(card, t.box, c, w); if (sg) code.sigla = sg; } catch (e) {} }
+      break;
     }
     if (!code) return { ok: false, reason: "Não achei o número da carta no canto inferior esquerdo.", debug };
+    debug.sigla = code.sigla;
 
     const nameCrop = crop(card, NAME_BOX, 1200);
     debug.crops.push(nameCrop);
@@ -205,20 +225,24 @@ window.CardScanner = (() => {
     debug.nameText = nameText;
 
     const cands = candidates(code);
-    if (!cands.length) return { ok: false, reason: `Li "${code.line}", mas não reconheci a coleção.`, code, nameText, debug };
+    if (!cands.length) return { ok: false, reason: `Li "${code.number}/${code.total}", mas nenhuma coleção tem esse total.`, code, nameText, debug };
     const found = [];
-    for (const c of cands) {
+    await Promise.all(cands.map(async ({ c, sim }) => {
       const id = c.setId + "-" + code.number;
       const info = await cardName(id);
-      if (info) found.push({ id, sigla: c.sigla, setName: c.name, number: code.number, name: info.name, image: info.image, score: nameScore(info.name, nameText) });
-    }
-    if (!found.length) return { ok: false, reason: `A carta ${code.sigla || ""} ${code.number} não foi encontrada no catálogo.`, code, nameText, debug };
+      if (info) found.push({ id, sigla: c.sigla, setName: c.name, number: code.number, name: info.name, image: info.image, siglaSim: sim, nameScore: nameScore(info.name, nameText) });
+    }));
+    if (!found.length) return { ok: false, reason: `A carta ${code.number}/${code.total} não foi encontrada no catálogo.`, code, nameText, debug };
+    found.forEach(f => { f.score = f.nameScore * 0.8 + f.siglaSim * 0.2; });
     found.sort((a, b) => b.score - a.score);
     const best = found[0];
     debug.ms = Math.round(performance.now() - debug.t0);
+    const nameMatch = best.nameScore >= 0.7;
     return {
-      ok: true, card: best, nameScore: best.score,
-      nameMatch: best.score >= 0.7, others: found.slice(1), code, nameText, debug
+      ok: true, card: best, nameScore: best.nameScore, nameMatch,
+      // Confiável: nome bateu, ou só existe uma coleção possível e a sigla lida parece com ela.
+      confident: nameMatch || (found.length === 1 && best.siglaSim >= 0.5),
+      others: found.slice(1), code, nameText, debug
     };
   }
 
