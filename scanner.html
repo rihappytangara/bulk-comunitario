@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#132a63">
+  <meta name="robots" content="noindex">
+  <title>Leitor de cartas (teste) | Bulk Comunitário</title>
+  <link rel="stylesheet" href="bulk.css?v=2">
+  <style>
+    main{width:min(100%,640px);padding-bottom:40px}
+    .beta{display:inline-block;background:var(--sun);color:var(--navy);font-size:11px;font-weight:900;border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:middle}
+    .cam{position:relative;width:100%;aspect-ratio:3/4;max-height:68vh;background:#0b1530;border-radius:18px;overflow:hidden;margin:10px 0}
+    .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:86%;aspect-ratio:63/88;max-width:86%;border:3px solid rgba(255,255,255,.9);border-radius:12px;box-shadow:0 0 0 999px rgba(5,12,30,.5)}
+    .guide .z{position:absolute;border:2px dashed var(--sun);border-radius:6px;color:var(--sun);font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 2px #000}
+    .guide .z-code{left:1%;top:88.5%;width:55%;height:10%}
+    .guide .z-name{left:4%;top:2%;width:68%;height:10%}
+    .guide.hit{border-color:#3ddc84}
+    .cam-msg{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;font-weight:800;font-size:14px;text-shadow:0 1px 3px #000;padding:0 10px}
+    .cam-off{position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:20px}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .row>*{flex:1}
+    .btn{min-height:48px;border-radius:12px;border:2px solid var(--line);background:#fff;font-weight:900;color:var(--navy);font-size:15px}
+    .btn.main{background:var(--ember);border-color:var(--ember);color:#fff}
+    .btn.go{background:var(--green);border-color:var(--green);color:#fff}
+    .result{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:center;background:#fff;border-radius:16px;padding:12px;box-shadow:var(--shadow);margin:10px 0}
+    .result img{width:84px;border-radius:6px}
+    .result h3{margin:0;color:var(--navy);font-size:18px}
+    .result p{margin:2px 0;font-size:13px}
+    .tag{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:900}
+    .tag.ok{background:#e3f5e9;color:#145c2d}.tag.warn{background:#fff1c2;color:#6b4e00}.tag.bad{background:#fde2e2;color:#8a1c0b}
+    .list{background:#fff;border-radius:16px;padding:6px 12px;box-shadow:var(--shadow)}
+    .list .it{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+    .list .it:last-child{border:0}
+    .list .it button{border:0;background:none;color:var(--ember);font-size:16px}
+    details.dbg{margin-top:14px;background:#fff;border-radius:12px;padding:10px;font-size:12px}
+    details.dbg canvas{width:100%;border:1px solid var(--line);margin:4px 0;background:#fff}
+    details.dbg pre{white-space:pre-wrap;background:var(--soft);padding:6px;border-radius:6px;margin:4px 0}
+    .stat{font-size:12px;color:var(--muted);text-align:center;margin:6px 0}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">RH</span><div><small>RI HAPPY TANGARÁ</small><strong>Leitor de cartas <span class="beta">TESTE</span></strong></div></div>
+  </header>
+  <main>
+    <p class="muted small" style="margin:12px 0 0">Encaixe a carta no retângulo, bem iluminada e sem reflexo. O leitor procura a <b>sigla e o número</b> no canto inferior esquerdo e confere o <b>nome</b> no topo.</p>
+
+    <div class="cam" id="cam">
+      <video id="video" playsinline muted></video>
+      <div class="guide" id="guide"><div class="z z-name">NOME</div><div class="z z-code">SIGLA · Nº</div></div>
+      <div class="cam-off" id="cam-off"><div><b>Câmera desligada</b><br><small>Toque em “Ligar câmera”. Na primeira vez o celular pede permissão.</small></div></div>
+      <div class="cam-msg" id="cam-msg"></div>
+    </div>
+
+    <div class="row">
+      <button class="btn main" id="start" type="button">📷 Ligar câmera</button>
+      <button class="btn" id="torch" type="button" hidden>🔦 Lanterna</button>
+      <label class="btn" style="display:flex;align-items:center;justify-content:center;cursor:pointer">🖼 Usar foto<input id="photo" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+    <p class="stat" id="stat">Carregando coleções…</p>
+
+    <div id="result"></div>
+
+    <h2 class="a-title" style="margin:16px 0 6px;font-size:16px;color:var(--navy)">Cartas lidas <span id="count"></span></h2>
+    <div class="list" id="list"><p class="muted small">Nenhuma ainda.</p></div>
+
+    <details class="dbg" id="dbg"><summary><b>Diagnóstico</b> (o que o leitor enxergou)</summary><div id="dbg-body"></div></details>
+  </main>
+  <iframe id="stock-frame" class="hidden" title="" aria-hidden="true" style="display:none"></iframe>
+  <script src="config.js?v=1"></script>
+  <script src="scanner.js?v=1"></script>
+  <script>
+  (() => {
+    "use strict";
+    const $ = id => document.getElementById(id);
+    const cfg = window.BULK_CONFIG || {};
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const st = { stream: null, track: null, scanning: false, busy: false, last: "", hits: 0, stock: new Map(), list: [], pausedUntil: 0 };
+
+    /* ---- Coleções e estoque do Bulk (mesma fonte do site) ---- */
+    const reqId = "s" + Date.now();
+    window.addEventListener("message", e => {
+      const d = e.data; if (!d || d.type !== "BULK_STOCK_RESPONSE" || d.requestId !== reqId) return;
+      CardScanner.setCollections(d.collections || []);
+      (d.stock || []).forEach(s => st.stock.set(s.id, s));
+      $("stat").textContent = `${(d.collections || []).length} coleções carregadas. Preparando o leitor…`;
+      CardScanner.init({ onProgress: t => { if (t) $("stat").textContent = "Preparando o leitor: " + t; } })
+        .then(() => { $("stat").textContent = `Pronto. ${CardScanner.officialCount} coleções com total oficial.`; })
+        .catch(err => { $("stat").textContent = err.message; });
+    });
+    const u = new URL(cfg.APPS_SCRIPT_URL); u.searchParams.set("action", "stock"); u.searchParams.set("requestId", reqId); u.searchParams.set("t", Date.now());
+    $("stock-frame").src = u.toString();
+
+    /* ---- Câmera ---- */
+    $("start").addEventListener("click", async () => {
+      if (st.stream) return stopCam();
+      try {
+        st.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        $("video").srcObject = st.stream; await $("video").play();
+        st.track = st.stream.getVideoTracks()[0];
+        const caps = st.track.getCapabilities ? st.track.getCapabilities() : {};
+        $("torch").hidden = !caps.torch;
+        if (caps.focusMode && caps.focusMode.includes("continuous")) st.track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+        $("cam-off").hidden = true; $("start").textContent = "⏹ Desligar câmera";
+        st.scanning = true; loop();
+      } catch (err) {
+        $("cam-msg").textContent = "Não consegui abrir a câmera: " + (err.name === "NotAllowedError" ? "permissão negada." : err.message);
+      }
+    });
+    function stopCam() {
+      st.scanning = false; if (st.stream) st.stream.getTracks().forEach(t => t.stop());
+      st.stream = null; $("cam-off").hidden = false; $("start").textContent = "📷 Ligar câmera"; $("torch").hidden = true; $("cam-msg").textContent = "";
+    }
+    let torchOn = false;
+    $("torch").addEventListener("click", () => { torchOn = !torchOn; st.track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => {}); });
+
+    // Recorta da imagem da câmera exatamente o retângulo-guia que aparece na tela.
+    function grabCard() {
+      const v = $("video"), cam = $("cam").getBoundingClientRect(), g = $("guide").getBoundingClientRect();
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null;
+      const scale = Math.max(cam.width / vw, cam.height / vh);
+      const ox = (cam.width - vw * scale) / 2, oy = (cam.height - vh * scale) / 2;
+      const sx = (g.left - cam.left - ox) / scale, sy = (g.top - cam.top - oy) / scale, sw = g.width / scale, sh = g.height / scale;
+      const c = document.createElement("canvas"); c.width = Math.round(sw); c.height = Math.round(sh);
+      c.getContext("2d").drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      return c;
+    }
+
+    async function loop() {
+      while (st.scanning) {
+        await new Promise(r => setTimeout(r, 350));
+        if (!st.scanning || st.busy || Date.now() < st.pausedUntil) continue;
+        const card = grabCard(); if (!card) continue;
+        st.busy = true;
+        try {
+          const r = await CardScanner.readCard(card);
+          showDebug(r);
+          if (!r.ok) { $("cam-msg").textContent = r.code ? r.reason : "Procurando o número da carta…"; st.hits = 0; $("guide").classList.remove("hit"); continue; }
+          const key = r.card.id;
+          st.hits = key === st.last ? st.hits + 1 : 1; st.last = key;
+          $("cam-msg").textContent = `Lendo ${r.card.sigla} ${r.card.number}…`;
+          // Aceita com 2 leituras iguais, ou 1 se o nome bateu.
+          if (r.nameMatch || st.hits >= 2) { found(r); st.hits = 0; }
+        } catch (err) { $("cam-msg").textContent = err.message; }
+        finally { st.busy = false; }
+      }
+    }
+
+    /* ---- Foto ---- */
+    $("photo").addEventListener("change", async e => {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      const bmp = await createImageBitmap(f);
+      $("stat").textContent = "Lendo a foto…";
+      const r = await readImage(bmp);
+      $("stat").textContent = r.ok ? `Foto lida em ${r.debug.ms} ms.` : r.reason;
+      showDebug(r); if (r.ok) found(r); else $("result").innerHTML = `<div class="result"><div></div><div><span class="tag bad">Não li</span><p>${esc(r.reason)}</p><p class="muted">Tire a foto de perto, com a carta preenchendo a foto, em pé.</p></div></div>`;
+    });
+    // Foto: tenta a carta ocupando a foto toda e, se não der, um recorte central no formato de carta.
+    async function readImage(src, exact) {
+      const tries = [];
+      const W = src.width, H = src.height, ar = 63 / 88;
+      tries.push([0, 0, W, H]);
+      if (!exact) {
+        for (const k of [0.92, 0.8]) { const h = Math.min(H, W / ar) * k, w = h * ar; tries.push([(W - w) / 2, (H - h) / 2, w, h]); }
+      }
+      let last;
+      for (const [x, y, w, h] of tries) {
+        const c = document.createElement("canvas"); const s = Math.min(1, 1400 / h);
+        c.width = Math.round(w * s); c.height = Math.round(h * s);
+        c.getContext("2d").drawImage(src, x, y, w, h, 0, 0, c.width, c.height);
+        last = await CardScanner.readCard(c);
+        if (last.ok) return last;
+      }
+      return last;
+    }
+    // Para testes: window.__scanUrl("https://assets.tcgdex.net/pt/me/me01/001/high.png")
+    window.__scanUrl = async url => { const b = await (await fetch(url)).blob(); const r = await readImage(await createImageBitmap(b), true); showDebug(r); return { ok: r.ok, reason: r.reason, card: r.card && { id: r.card.id, sigla: r.card.sigla, number: r.card.number, name: r.card.name }, nameScore: r.nameScore && Math.round(r.nameScore * 100) / 100, code: r.code && r.code.line, codeRaw: r.debug.code, nameText: r.nameText, ms: r.debug.ms }; };
+
+    /* ---- Resultado ---- */
+    function found(r) {
+      if (navigator.vibrate) navigator.vibrate(80);
+      $("guide").classList.add("hit"); setTimeout(() => $("guide").classList.remove("hit"), 900);
+      const c = r.card, inBulk = st.stock.get(c.id);
+      const tag = r.nameMatch ? `<span class="tag ok">✓ Nome confere</span>` : `<span class="tag warn">⚠ Confira o nome</span>`;
+      $("result").innerHTML = `<div class="result">${c.image ? `<img src="${esc(c.image)}" alt="">` : "<div></div>"}
+        <div><h3>${esc(c.sigla)} ${esc(c.number)} · ${esc(c.name)}</h3><p class="muted">${esc(c.setName)}</p>
+        <p>${tag} <small class="muted">lido: “${esc(r.nameText.slice(0, 40))}” (${Math.round(r.nameScore * 100)}%)</small></p>
+        <p class="muted">${inBulk ? `No Bulk hoje: ${inBulk.quantity}` : "Ainda não tem no Bulk"}</p>
+        ${r.others.length ? `<p class="muted">Outras possibilidades: ${r.others.map(o => esc(o.sigla + " " + o.number + " " + o.name)).join(", ")}</p>` : ""}
+        <div class="row" style="margin-top:6px"><button class="btn go" id="add" type="button">＋ Adicionar</button><button class="btn" id="again" type="button">Ler de novo</button></div></div></div>`;
+      $("add").addEventListener("click", () => { add(c); $("result").innerHTML = ""; st.pausedUntil = 0; });
+      $("again").addEventListener("click", () => { $("result").innerHTML = ""; st.pausedUntil = 0; st.last = ""; });
+      st.pausedUntil = Date.now() + 60000; // espera a decisão
+    }
+    function add(c) {
+      const it = st.list.find(x => x.id === c.id);
+      if (it) it.q++; else st.list.push({ id: c.id, sigla: c.sigla, number: c.number, name: c.name, q: 1 });
+      renderList();
+    }
+    function renderList() {
+      const n = st.list.reduce((s, x) => s + x.q, 0);
+      $("count").textContent = n ? `(${n})` : "";
+      $("list").innerHTML = st.list.length ? st.list.map((x, i) => `<div class="it"><span><b>${x.q}×</b> ${esc(x.sigla)} ${esc(x.number)} · ${esc(x.name)}</span><button data-i="${i}" type="button" aria-label="Remover">✕</button></div>`).join("") : `<p class="muted small">Nenhuma ainda.</p>`;
+      $("list").querySelectorAll("[data-i]").forEach(b => b.addEventListener("click", () => { const x = st.list[b.dataset.i]; if (--x.q <= 0) st.list.splice(b.dataset.i, 1); renderList(); }));
+    }
+
+    function showDebug(r) {
+      if (!$("dbg").open || !r || !r.debug) return;
+      const body = $("dbg-body"); body.innerHTML = "";
+      r.debug.crops.forEach(c => body.appendChild(c));
+      body.insertAdjacentHTML("beforeend", `<pre>Rodapé: ${esc(r.debug.code.join(" | "))}\nNome: ${esc(r.nameText || "")}\n${r.ok ? `→ ${esc(r.card.id)} ${esc(r.card.name)} (${Math.round(r.nameScore * 100)}%) em ${r.debug.ms} ms` : esc(r.reason || "")}</pre>`);
+    }
+  })();
+  </script>
+</body>
+</html>
