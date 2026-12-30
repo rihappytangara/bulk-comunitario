@@ -151,11 +151,34 @@ function doPost(e) {
    CLIENTES (telefone + PIN)
    ========================================================= */
 
-function normalizePhone_(value) {
-  let d = String(value || "").replace(/\D/g, "");
-  if (d.length >= 12 && d.indexOf("55") === 0) d = d.slice(2); // tira o DDI
-  if (d.length < 10 || d.length > 11) throw new Error("Informe o WhatsApp com DDD, ex.: (65) 99999-9999.");
+/* Telefone sempre gravado no mesmo padrão: DDD + 9 + 8 dígitos (11 números, sem o 55).
+   Aceita o que o celular costuma preencher: +55, 0 de longa distância, código de operadora. */
+const DDDS_BR = "11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99".split(" ");
+
+function phoneDigits_(value) {
+  let d = String(value || "").replace(/\.0+$/, "").replace(/\D/g, "").replace(/^0+/, "");
+  if ((d.length === 12 || d.length === 13) && d.indexOf("55") === 0) d = d.slice(2); // tira o +55
+  else if (d.length === 13) d = d.slice(2);                                        // tira o código de operadora
   return d;
+}
+
+function normalizePhone_(value) {
+  const d = phoneDigits_(value);
+  if (d.length >= 3 && DDDS_BR.indexOf(d.slice(0, 2)) >= 0 && "2345".indexOf(d[2]) >= 0) {
+    throw new Error("Esse parece um telefone fixo. Use o celular com WhatsApp.");
+  }
+  if (d.length === 10 && DDDS_BR.indexOf(d.slice(0, 2)) >= 0) {
+    throw new Error("Faltou o 9 do celular. Use o formato (" + d.slice(0, 2) + ") 9" + d.slice(2, 6) + "-" + d.slice(6) + ".");
+  }
+  if (d.length !== 11) throw new Error("Informe o WhatsApp com DDD e 9 dígitos, ex.: (65) 99999-9999.");
+  if (DDDS_BR.indexOf(d.slice(0, 2)) < 0) throw new Error("O DDD " + d.slice(0, 2) + " não existe. Confira o número.");
+  if (d[2] !== "9") throw new Error("O número precisa ser de celular com WhatsApp: depois do DDD vem o 9.");
+  return d;
+}
+
+/** Compara telefones já gravados, mesmo os salvos fora do padrão (com 55, com ".0"). */
+function samePhone_(stored, phone) {
+  return phoneDigits_(stored) === phone;
 }
 
 function clientSecret_() {
@@ -182,6 +205,41 @@ function makeClientToken_(phone) {
   return body + "." + hmac_(body);
 }
 
+/**
+ * Revisa os telefones das abas Clientes e Movimentações.
+ * - Corrige sozinho o que é seguro (tirar o +55 quando o número veio completo).
+ * - Pinta de vermelho e lista no registro o que precisa de conferência manual
+ *   (número cortado, sem o 9, DDD inexistente).
+ * Pode ser executada quantas vezes quiser.
+ */
+function revisarTelefones() {
+  const ss = getSpreadsheet_();
+  const report = [];
+  [["Clientes", 1, 2], ["Movimentações", 4, 3]].forEach(([name, col, nameCol]) => {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() <= 1) return;
+    const n = sh.getLastRow() - 1;
+    const phones = sh.getRange(2, col, n, 1).getValues();
+    const names = sh.getRange(2, nameCol, n, 1).getValues();
+    phones.forEach((r, i) => {
+      if (r[0] === "" || r[0] === null) return;
+      const cell = sh.getRange(i + 2, col);
+      try {
+        const ok = normalizePhone_(r[0]);
+        if (String(r[0]).replace(/\.0+$/, "") !== ok) {
+          cell.setNumberFormat("@").setValue(ok);
+          report.push(name + " linha " + (i + 2) + " (" + names[i][0] + "): " + r[0] + " → " + ok);
+        }
+        cell.setBackground(null);
+      } catch (err) {
+        cell.setBackground("#fde2e2");
+        report.push(name + " linha " + (i + 2) + " (" + names[i][0] + "): " + r[0] + " — CONFERIR: " + err.message);
+      }
+    });
+  });
+  Logger.log(report.length ? report.join("\n") : "Todos os telefones estão no padrão.");
+}
+
 /** Devolve o telefone do cliente dono do token, ou lança erro de sessão. */
 function verifyClientToken_(token) {
   const parts = String(token || "").split(".");
@@ -205,7 +263,7 @@ function findClient_(sh, phone) {
   if (last <= 1) return null;
   const rows = sh.getRange(2, 1, last - 1, 5).getValues();
   for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).replace(/\D/g, "") === phone) {
+    if (samePhone_(rows[i][0], phone)) {
       return { row: i + 2, phone: phone, name: String(rows[i][1] || ""), hash: String(rows[i][2] || "") };
     }
   }
@@ -269,7 +327,7 @@ function clientMe_(p) {
   const movementsSheet = ss.getSheetByName("Movimentações");
   const collections = collectionsById_(ss);
   const rows = movementsSheet.getLastRow() > 1 ? movementsSheet.getRange(2, 1, movementsSheet.getLastRow() - 1, 10).getValues() : [];
-  const mine = rows.filter(r => String(r[3]).replace(/\D/g, "") === phone);
+  const mine = rows.filter(r => samePhone_(r[3], phone));
   const protocols = new Set(mine.map(r => String(r[0])));
   const details = detailsByProtocol_(ss, protocols, collections);
   return {
@@ -870,7 +928,7 @@ function getWithdrawalsThisWeek_(sheet, phone, now) {
   const currentWeek = weekKey_(now);
   return rows.reduce((sum, row) => {
     const date = row[1] instanceof Date ? row[1] : null;
-    const same = String(row[3]).replace(/\D/g, "") === phone;
+    const same = samePhone_(row[3], phone);
     const counts = row[6] === "Aprovada" || row[6] === "Pendente";
     return same && counts && date && weekKey_(date) === currentWeek ? sum + (Number(row[4]) || 0) : sum;
   }, 0);

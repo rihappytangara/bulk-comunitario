@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#132a63">
   <title>Bulk Comunitário | Ri Happy Tangará</title>
-  <link rel="stylesheet" href="bulk.css?v=1">
+  <link rel="stylesheet" href="bulk.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -38,7 +38,9 @@
           <label class="field" id="field-name" hidden><span>Nome completo</span>
             <input id="auth-name" type="text" autocomplete="name" placeholder="Como você se chama?"></label>
           <label class="field"><span>WhatsApp</span>
-            <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(65) 99999-9999"></label>
+            <div class="phone-wrap"><span class="phone-ddi" aria-hidden="true">🇧🇷 +55</span>
+            <input id="auth-phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(65) 99999-9999" maxlength="20"></div>
+            <small id="phone-check" class="phone-check" aria-live="polite">Só DDD + número. Não precisa colocar o 55.</small></label>
           <label class="field"><span id="pin-label">PIN de 4 números</span>
             <input id="auth-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" placeholder="••••" class="pin-input"></label>
           <label class="field" id="field-pin2" hidden><span>Repita o PIN</span>
@@ -182,6 +184,6 @@
 
   <iframe id="stock-frame" class="hidden" title="" aria-hidden="true"></iframe>
   <script src="config.js?v=1"></script>
-  <script src="bulk.js?v=1"></script>
+  <script src="bulk.js?v=2"></script>
 </body>
 </html>

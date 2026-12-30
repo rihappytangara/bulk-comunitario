@@ -221,3 +221,12 @@ select{padding-right:34px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='
   .thumb-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
   .modal{align-items:center}.modal-box{border-radius:20px}
 }
+
+/* Telefone com +55 fixo e conferência ao vivo */
+.phone-wrap{display:flex;align-items:stretch;border:2px solid #d5deee;border-radius:12px;background:#fff;overflow:hidden}
+.phone-wrap:focus-within{border-color:var(--royal);box-shadow:0 0 0 3px rgba(42,91,215,.16)}
+.phone-ddi{display:flex;align-items:center;padding:0 10px 0 12px;background:#eef2fa;color:#3f5068;font-weight:800;font-size:15px;white-space:nowrap;border-right:2px solid #d5deee}
+.phone-wrap input{border:0!important;box-shadow:none!important;border-radius:0;flex:1}
+.phone-check{font-size:12px;color:var(--muted);font-weight:700}
+.phone-check.ok{color:var(--green)}
+.phone-check.bad{color:var(--ember)}

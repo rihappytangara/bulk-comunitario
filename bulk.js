@@ -40,11 +40,40 @@
     t.textContent = text; t.className = "toast" + (error ? " error" : ""); t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
   }
+  /* Telefone: sempre DDD + 9 + 8 dígitos. Aceita o que o celular preenche (+55, 0, operadora). */
+  const DDDS = "11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99".split(" ");
+  function phoneDigits(v) {
+    let d = digits(v).replace(/^0+/, "");
+    if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+    else if (d.length === 13) d = d.slice(2);
+    return d;
+  }
+  function checkPhone(v, final) {
+    const d = phoneDigits(v);
+    if (!d) return { ok: false, msg: final ? "Informe o WhatsApp com DDD." : "" };
+    if (d.length >= 2 && !DDDS.includes(d.slice(0, 2))) return { ok: false, msg: `O DDD ${d.slice(0, 2)} não existe.` };
+    if (d.length >= 3 && "2345".includes(d[2])) return { ok: false, msg: "Esse parece um telefone fixo. Use o celular com WhatsApp." };
+    if (d.length < 10 || (d.length === 10 && d[2] === "9" && !final)) return { ok: false, msg: final ? "Número incompleto. Use DDD + 9 dígitos." : "", partial: true };
+    if (d.length === 10) return { ok: false, msg: `Faltou o 9 do celular: (${d.slice(0, 2)}) 9${d.slice(2, 6)}-${d.slice(6)}` };
+    if (d.length !== 11) return { ok: false, msg: "Número com dígitos a mais. Digite só o DDD e o celular." };
+    if (!DDDS.includes(d.slice(0, 2))) return { ok: false, msg: `O DDD ${d.slice(0, 2)} não existe.` };
+    if (d[2] !== "9") return { ok: false, msg: "Use um celular com WhatsApp: depois do DDD vem o 9." };
+    return { ok: true, value: d, msg: "" };
+  }
   function maskPhone(v) {
     const d = digits(v).slice(0, 11);
     if (d.length <= 2) return d ? "(" + d : "";
     if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
     return `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
+  }
+  function formatPhoneInput(el) {
+    const raw = digits(el.value);
+    // Enquanto pode ser um número com +55 (ou 0/operadora), não corta: mostra cru até dar para decidir.
+    const d = raw.length > 11 || /^0/.test(raw) ? phoneDigits(raw) : raw;
+    el.value = d.length > 11 ? "+" + raw : maskPhone(d);
+    const c = checkPhone(el.value), hint = $("phone-check");
+    hint.className = "phone-check" + (c.ok ? " ok" : c.msg ? " bad" : "");
+    hint.textContent = c.ok ? `✓ WhatsApp: (${c.value.slice(0, 2)}) ${c.value.slice(2, 7)}-${c.value.slice(7)}` : (c.msg || "Só DDD + número. Não precisa colocar o 55.");
   }
   function imgTag(src, label, cls = "") {
     const ph = `<div class='thumb-ph ${cls}'>${esc(label)}</div>`;
@@ -207,16 +236,21 @@
     $("auth-message").textContent = "";
   }
   document.querySelectorAll("[data-auth]").forEach(t => t.addEventListener("click", () => setAuthMode(t.dataset.auth)));
-  $("auth-phone").addEventListener("input", e => { e.target.value = maskPhone(e.target.value); });
+  $("auth-phone").addEventListener("input", e => formatPhoneInput(e.target));
+  $("auth-phone").addEventListener("blur", e => {
+    const c = checkPhone(e.target.value, true);
+    if (c.ok) { e.target.value = maskPhone(c.value); formatPhoneInput(e.target); }
+    else if (digits(e.target.value)) { $("phone-check").className = "phone-check bad"; $("phone-check").textContent = c.msg; }
+  });
   ["auth-pin", "auth-pin2"].forEach(id => $(id).addEventListener("input", e => { e.target.value = digits(e.target.value).slice(0, 4); }));
 
   $("auth-form").addEventListener("submit", async e => {
     e.preventDefault();
     const msg = $("auth-message"); msg.className = "message"; msg.textContent = "";
-    const phone = digits($("auth-phone").value), pin = $("auth-pin").value, signup = state.authMode === "signup";
+    const pc = checkPhone($("auth-phone").value, true), phone = pc.value, pin = $("auth-pin").value, signup = state.authMode === "signup";
     const name = $("auth-name").value.trim().replace(/\s+/g, " ");
     if (signup && name.length < 3) return (msg.textContent = "Informe seu nome completo.");
-    if (phone.length < 10) return (msg.textContent = "Informe o WhatsApp com DDD.");
+    if (!pc.ok) return (msg.textContent = pc.msg || "Informe o WhatsApp com DDD e 9 dígitos, ex.: (65) 99999-9999.");
     if (!/^\d{4}$/.test(pin)) return (msg.textContent = "O PIN precisa ter 4 números.");
     if (signup && pin !== $("auth-pin2").value) return (msg.textContent = "Os dois PINs não são iguais.");
     const btn = $("auth-submit"); btn.disabled = true; btn.textContent = "Aguarde…";
