@@ -70,7 +70,7 @@
   </main>
   <iframe id="stock-frame" class="hidden" title="" aria-hidden="true" style="display:none"></iframe>
   <script src="config.js?v=1"></script>
-  <script src="scanner.js?v=2"></script>
+  <script src="scanner.js?v=3"></script>
   <script>
   (() => {
     "use strict";
@@ -81,15 +81,22 @@
 
     /* ---- Coleções e estoque do Bulk (mesma fonte do site) ---- */
     const reqId = "s" + Date.now();
+    let colsReady = false;
+    function start(list, from) {
+      if (colsReady) return; colsReady = true;
+      CardScanner.setCollections(list);
+      $("stat").textContent = `${list.length} coleções (${from}). Preparando o leitor…`;
+      CardScanner.init({ onProgress: t => { if (t) $("stat").textContent = "Preparando o leitor: " + t; } })
+        .then(() => { $("stat").textContent = `Pronto. ${list.length} coleções (${from}).`; })
+        .catch(err => { $("stat").textContent = err.message; });
+    }
     window.addEventListener("message", e => {
       const d = e.data; if (!d || d.type !== "BULK_STOCK_RESPONSE" || d.requestId !== reqId) return;
-      CardScanner.setCollections(d.collections || []);
       (d.stock || []).forEach(s => st.stock.set(s.id, s));
-      $("stat").textContent = `${(d.collections || []).length} coleções carregadas. Preparando o leitor…`;
-      CardScanner.init({ onProgress: t => { if (t) $("stat").textContent = "Preparando o leitor: " + t; } })
-        .then(() => { $("stat").textContent = `Pronto. ${CardScanner.officialCount} coleções com total oficial.`; })
-        .catch(err => { $("stat").textContent = err.message; });
+      if (d.collections && d.collections.length) start(d.collections, "planilha");
     });
+    // Reserva: lista fixa de coleções, se a planilha demorar.
+    setTimeout(() => { if (!colsReady) fetch("colecoes.json?v=1").then(r => r.json()).then(l => start(l, "lista fixa")).catch(() => {}); }, 6000);
     const u = new URL(cfg.APPS_SCRIPT_URL); u.searchParams.set("action", "stock"); u.searchParams.set("requestId", reqId); u.searchParams.set("t", Date.now());
     $("stock-frame").src = u.toString();
 
